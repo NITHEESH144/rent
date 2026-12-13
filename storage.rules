@@ -1,0 +1,38 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isLikelyImageFile(fileName) {
+      return fileName.matches('(?i).+\\.(jpg|jpeg|png|gif|webp|bmp|tif|tiff|svg|heic|heif|avif)$');
+    }
+
+    // owners upload their own property 360 assets
+    match /properties/{propertyId}/360/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.resource.size < 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || isLikelyImageFile(fileName)
+        )
+        && firestore.get(
+          /databases/(default)/documents/properties/$(propertyId)
+        ).data.ownerId == request.auth.uid;
+    }
+
+    // tenant KYC uploads per accepted rental request
+    match /rental_docs/{requestId}/{tenantId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == tenantId
+        && request.resource.size < 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || isLikelyImageFile(fileName)
+        );
+    }
+  }
+}
